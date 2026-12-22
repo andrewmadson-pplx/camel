@@ -495,6 +495,32 @@ print(response.msg.content)
   OpenAI-compatible service.
 </Note>
 
+### Perplexity Orchestrator
+
+Set `PERPLEXITY_API_KEY` in your environment. Use the Orchestrator base URL
+without `/chat/completions`. CAMEL's OpenAI-compatible client adds that path.
+
+```python
+import os
+
+from camel.models import ModelFactory
+from camel.types import ModelPlatformType
+
+model = ModelFactory.create(
+    model_platform=ModelPlatformType.OPENAI_COMPATIBLE_MODEL,
+    model_type="perplexity/glm-5.3",
+    url="https://api.perplexity.ai/orchestrator/v1",
+    api_key=os.environ["PERPLEXITY_API_KEY"],
+)
+```
+
+Pass `model` to `ChatAgent` or run the
+[chat example](https://github.com/camel-ai/camel/blob/master/examples/models/openai_compatibility_model_examples/perplexity.py).
+To switch models, use the full ID from the
+[Orchestrator model list](https://docs.perplexity.ai/docs/orchestrator/models).
+For streaming, pass `model_config_dict={"stream": True}` to `ModelFactory.create`.
+For tool calls, pass your function schemas as `tools` to `model.run`.
+For structured output, pass a Pydantic class as `response_format` to `model.run`.
 
 ## Using On-Device Open Source Models
 
