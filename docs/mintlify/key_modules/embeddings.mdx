@@ -62,9 +62,9 @@ Image embeddings use neural networks (like CNNs) or vision-language models to tu
     <b>Requires:</b> Together AI API Key.
   </Card>
   <Card title="PerplexityEmbedding" icon="magnifying-glass">
-    Perplexity’s Embeddings API for text embeddings.
+    Embed search queries and documents with the Perplexity Embeddings API.
     <br />
-    <b>Requires:</b> Perplexity API Key.
+    <b>Requires:</b> <code>PERPLEXITY_API_KEY</code>.
   </Card>
 </CardGroup>
 
@@ -157,16 +157,32 @@ embeddings = together_embedding.embed_list(["Hello, world!", "Another example"])
 </Card>
 
 <Card title="Text Embeddings with Perplexity" icon="magnifying-glass">
+Set `PERPLEXITY_API_KEY` in your environment. The default model,
+`pplx-embed-v2-context-0.6b`, returns 1024 values per text.
+`embed_list` sends documents and `embed` sends a query by default.
+
 <CodeGroup>
 ```python perplexity_embed.py
 from camel.embeddings import PerplexityEmbedding
-from camel.types import EmbeddingModelType
 
-perplexity_embedding = PerplexityEmbedding(model_type=EmbeddingModelType.PPLX_EMBED_V1_4B)
-embeddings = perplexity_embedding.embed_list(["Hello, world!", "Another example"])
-````
+embedding = PerplexityEmbedding()
+documents = embedding.embed_list(
+    ["Paris is the capital of France.", "Rome is the capital of Italy."]
+)
+query = embedding.embed("What is the capital of France?")
+```
 
 </CodeGroup>
+
+For a batch of queries, pass `input_type="query"` to `embed_list`.
+For one document, pass `input_type="document"` to `embed`.
+CAMEL omits `input_type` for v1 models.
+
+If you omit `dimensions`, the API returns the full vector. The
+[Embeddings guide](https://docs.perplexity.ai/docs/embeddings/contextualized-embeddings.md)
+lists 1024 dimensions for v2 0.6B and 2048 or 1024 for v2 9B.
+For v1, it lists multiples of 8 from 128 to 1024 (0.6B) or 2560 (4B).
+CAMEL passes your chosen size to the API.
 </Card>
 
 <Tip>

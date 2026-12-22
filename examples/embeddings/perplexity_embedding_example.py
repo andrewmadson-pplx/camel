@@ -12,56 +12,15 @@
 # limitations under the License.
 # ========= Copyright 2023-2026 @ CAMEL-AI.org. All Rights Reserved. =========
 
+import logging
+
 from camel.embeddings import PerplexityEmbedding
-from camel.types import EmbeddingModelType
 
-# Set the embedding instance
-perplexity_embed = PerplexityEmbedding(
-    model_type=EmbeddingModelType.PPLX_EMBED_V1_4B,
-)
-
-# Embed the text
-text_embeddings = perplexity_embed.embed_list(
-    ["What is the capital of France?"]
-)
-
-print(len(text_embeddings[0]))
-'''
-===============================================================================
-2560
-===============================================================================
-'''
-
-# Use the smaller model with reduced dimensions
-small_embed = PerplexityEmbedding(
-    model_type=EmbeddingModelType.PPLX_EMBED_V1_0_6B,
-    dimensions=256,
-)
-
-small_embeddings = small_embed.embed_list(
-    ["What is the capital of France?", "Paris is the capital of France."]
-)
-
-print(len(small_embeddings), len(small_embeddings[0]))
-'''
-===============================================================================
-2 256
-===============================================================================
-'''
-
-# Embed documents to index with a v2 model
-document_embed = PerplexityEmbedding(
-    model_type=EmbeddingModelType.PPLX_EMBED_V2_CONTEXT_0_6B,
-    input_type="document",
-)
-
-document_embeddings = document_embed.embed_list(
-    ["Paris is the capital of France."]
-)
-
-print(len(document_embeddings[0]))
-'''
-===============================================================================
-1024
-===============================================================================
-'''
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    embedding = PerplexityEmbedding()
+    documents = embedding.embed_list(
+        ["Paris is the capital of France.", "Rome is the capital of Italy."]
+    )
+    query = embedding.embed("What is the capital of France?")
+    logging.info("Documents: %d, dimensions: %d", len(documents), len(query))

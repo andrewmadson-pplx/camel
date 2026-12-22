@@ -15,113 +15,117 @@ from __future__ import annotations
 
 import base64
 import os
+from array import array
 from typing import Any
+
+import httpx
 
 from camel.embeddings.base import BaseEmbedding
 from camel.types import EmbeddingModelType
-from camel.utils import api_keys_required, dependencies_required
+from camel.utils import api_keys_required
+
+_DEFAULT_MODEL = EmbeddingModelType.PPLX_EMBED_V2_CONTEXT_0_6B
 
 
 class PerplexityEmbedding(BaseEmbedding[str]):
-    r"""Provides text embedding functionalities using the Perplexity
-    Embeddings API.
+    r"""Embed independent texts with the Perplexity Embeddings API.
 
-    The API returns base64-encoded signed int8 vectors, which are decoded
-    to lists of floats.
+    See https://docs.perplexity.ai/docs/embeddings/contextualized-embeddings.md
 
     Args:
-        model_type (EmbeddingModelType, optional): The model to use for
-            embeddings. (default: :obj:`PPLX_EMBED_V1_4B`)
-        api_key (Optional[str], optional): The API key for authenticating
-            with Perplexity. (default: :obj:`None`)
-        dimensions (Optional[int], optional): The dimension of the output
-            embeddings. All models support smaller sizes.
-            (default: :obj:`None`)
-        input_type (Optional[str], optional): Whether the texts are search
-            queries or documents to index. Options: query, document.
-            Required by the v2 models. (default: :obj:`"query"`)
+        model_type (EmbeddingModelType, optional): The embedding model.
+            (default: :obj:`PPLX_EMBED_V2_CONTEXT_0_6B`)
+        api_key (str, optional): Your key. Defaults to PERPLEXITY_API_KEY.
+        dimensions (int, optional): Defaults to the full vector size.
+            The guide lists 1024 for v2 0.6B and 1024 or 2048 for v2 9B.
+            For v1, use a multiple of 8 from 128 to 1024 (0.6B) or 2560 (4B).
+        input_type (str, optional): Override the v2 defaults of query for
+            :meth:`embed` and document for :meth:`embed_list`. The client
+            omits this field for v1 models. (default: :obj:`None`)
     """
 
-    @dependencies_required('requests')
-    @api_keys_required([("api_key", 'PERPLEXITY_API_KEY')])
+    @api_keys_required([("api_key", "PERPLEXITY_API_KEY")])
     def __init__(
         self,
-        model_type: EmbeddingModelType = EmbeddingModelType.PPLX_EMBED_V1_4B,
+        model_type: EmbeddingModelType = _DEFAULT_MODEL,
         api_key: str | None = None,
         dimensions: int | None = None,
-        input_type: str | None = "query",
+        input_type: str | None = None,
     ) -> None:
         if not model_type.is_perplexity:
-            raise ValueError(
-                f"Model type {model_type} is not a Perplexity model. "
-                "Please use a valid Perplexity model type."
-            )
+            raise ValueError(f"{model_type} is not a Perplexity model")
         self.model_type = model_type
+        self._is_v2 = model_type in {
+            EmbeddingModelType.PPLX_EMBED_V2_CONTEXT_0_6B,
+            EmbeddingModelType.PPLX_EMBED_V2_CONTEXT_9B,
+        }
+        if input_type not in (None, "document", "query"):
+            raise ValueError("input_type must be document or query")
         self.dimensions = dimensions
         self.input_type = input_type
-        self.output_dim = dimensions or model_type.output_dim
-        self._api_key = api_key or os.environ.get("PERPLEXITY_API_KEY")
-        self.url = 'https://api.perplexity.ai/v1/embeddings'
-        self.headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {self._api_key}',
-        }
+        self._api_key = api_key or os.environ["PERPLEXITY_API_KEY"]
+
+    def embed(self, obj: str, **kwargs: Any) -> list[float]:
+        r"""Embed a search query. Pass input_type="document" to index text."""
+        kwargs.setdefault("input_type", self.input_type or "query")
+        return self.embed_list([obj], **kwargs)[0]
 
     def embed_list(
         self,
         objs: list[str],
         **kwargs: Any,
     ) -> list[list[float]]:
-        r"""Generates embeddings for the given texts.
+        r"""Embed documents in input order.
 
         Args:
-            objs (list[str]): The texts for which to generate the embeddings.
-            **kwargs (Any): Extra kwargs passed to the embedding API.
+            objs (list[str]): One text per embedding.
+            **kwargs (Any): Pass input_type="query" for a batch of queries.
 
         Returns:
-            list[list[float]]: A list that represents the generated embedding
-                as a list of floating-point numbers.
-
-        Raises:
-            RuntimeError: If the API request fails.
+            list[list[float]]: Signed int8 vectors as lists of floats.
         """
-        import requests
-
+        input_type = kwargs.pop("input_type", self.input_type or "document")
+        if kwargs:
+            raise TypeError(f"Unexpected options: {', '.join(kwargs)}")
+        if not objs:
+            return []
         data: dict[str, Any] = {
             "model": self.model_type.value,
             "input": objs,
             "encoding_format": "base64_int8",
-            **kwargs,
         }
         if self.dimensions is not None:
             data["dimensions"] = self.dimensions
-        if self.input_type is not None:
-            data["input_type"] = self.input_type
+        if self._is_v2:
+            if input_type not in ("query", "document"):
+                raise ValueError("input_type must be document or query")
+            data["input_type"] = input_type
 
         try:
-            response = requests.post(
-                self.url, headers=self.headers, json=data, timeout=180
+            response = httpx.post(
+                "https://api.perplexity.ai/v1/embeddings",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json=data,
+                timeout=180,
             )
             response.raise_for_status()
-            result = response.json()
-        except requests.exceptions.RequestException as e:
-            raise RuntimeError(
-                f"Failed to get embeddings from Perplexity: {e}"
-            )
+        except httpx.HTTPStatusError as exc:
+            try:
+                message = exc.response.json()["error"]["message"]
+            except (KeyError, TypeError, ValueError):
+                message = str(exc)
+            raise RuntimeError(f"Failed to get embeddings: {message}") from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Failed to get embeddings: {exc}") from exc
 
-        items = sorted(result["data"], key=lambda item: item["index"])
+        items = sorted(response.json()["data"], key=lambda item: item["index"])
         return [
-            [
-                float(b - 256 if b > 127 else b)
-                for b in base64.b64decode(item["embedding"])
-            ]
+            [float(x) for x in array("b", base64.b64decode(item["embedding"]))]
             for item in items
         ]
 
     def get_output_dim(self) -> int:
-        r"""Returns the output dimension of the embeddings.
-
-        Returns:
-            int: The dimensionality of the embedding for the current model.
-        """
-        return self.output_dim
+        r"""Return the number of values in each vector."""
+        if self.dimensions is not None:
+            return self.dimensions
+        return self.model_type.output_dim
